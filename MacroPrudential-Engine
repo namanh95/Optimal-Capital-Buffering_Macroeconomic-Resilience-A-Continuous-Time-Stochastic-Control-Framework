@@ -1,0 +1,163 @@
+import numpy as np
+import matplotlib.pyplot as plt
+
+# ==========================================
+# 1. BASELINE CALIBRATION PARAMETERS
+# ==========================================
+a = 0.18      # Intrinsic amplification of systemic fragility
+b = 0.60      # Stabilizing effect of capital buffers
+q = 1.00      # Penalty on systemic fragility
+r = 0.50      # Cost of maintaining capital buffers
+rho = 0.08    # Discount rate
+sigma = 0.20  # Volatility of macro-financial shocks
+
+# Admissible compact control set U = [u_min, u_max]
+u_min = 0.0
+u_max = 2.0
+
+# ==========================================
+# 2. RICCATI EQUATION & OPTIMAL POLICY
+# ==========================================
+# Solve: (b^2 / r) P^2 + (rho - 2a) P - q = 0
+A_riccati = (b**2) / r
+B_riccati = rho - 2 * a
+C_riccati = -q
+
+disc = B_riccati**2 - 4 * A_riccati * C_riccati
+P = (-B_riccati + np.sqrt(disc)) / (2 * A_riccati)
+
+feedback_intensity = (b * P) / r
+drift_uncontrolled = a
+drift_controlled_unconstrained = a - b * feedback_intensity
+
+print(f"Optimal Riccati P: {P:.3f}")
+print(f"Feedback Intensity (bP/r): {feedback_intensity:.3f}")
+print(f"Unconstrained Controlled Drift: {drift_controlled_unconstrained:.3f}")
+
+# ==========================================
+# 3. PLOTTING SETUP
+# ==========================================
+plt.rcParams.update({
+    "font.size": 12,
+    "axes.labelsize": 12,
+    "axes.titlesize": 14,
+    "legend.fontsize": 11,
+    "figure.dpi": 300
+})
+
+# ==========================================
+# FIGURE 1: Unconstrained vs Projected Policy Rule
+# ==========================================
+x_vals = np.linspace(-2.5, 2.5, 400)
+u_unconstrained = feedback_intensity * x_vals
+u_projected = np.clip(u_unconstrained, u_min, u_max)
+
+plt.figure(figsize=(8, 5))
+plt.plot(x_vals, u_unconstrained, lw=2.5, label="Unconstrained benchmark $u^*(x)$")
+plt.plot(x_vals, u_projected, lw=2.5, linestyle="--", label="Projected admissible policy $\\tilde{u}(x)$")
+plt.axhline(0, lw=1)
+plt.axvline(0, lw=1)
+plt.xlabel("Systemic fragility $x$")
+plt.ylabel("Capital buffer")
+plt.title("Optimal capital buffer rule: benchmark vs admissible policy")
+plt.legend(loc="upper left")
+plt.tight_layout()
+plt.savefig("figure1_policy_rule_benchmark_vs_projected.png", bbox_inches="tight")
+plt.savefig("figure1_policy_rule_benchmark_vs_projected.pdf", bbox_inches="tight")
+plt.show()
+
+# ==========================================
+# FIGURE 2: Expected Fragility Dynamics (Unconstrained Benchmark)
+# ==========================================
+t_vals = np.linspace(0, 10, 300)
+X0 = 1.0
+expected_uncontrolled = X0 * np.exp(drift_uncontrolled * t_vals)
+expected_controlled = X0 * np.exp(drift_controlled_unconstrained * t_vals)
+
+plt.figure(figsize=(8, 5))
+plt.plot(t_vals, expected_uncontrolled, lw=2.5, label="Uncontrolled")
+plt.plot(t_vals, expected_controlled, lw=2.5, label="Optimal control (interior benchmark)")
+plt.xlabel("Time $t$")
+plt.ylabel("Expected fragility $\\mathbb{E}[X_t \\mid X_0 = 1]$")
+plt.title("Expected fragility dynamics")
+plt.legend(loc="upper left")
+plt.tight_layout()
+plt.savefig("figure2_expected_fragility_dynamics.png", bbox_inches="tight")
+plt.savefig("figure2_expected_fragility_dynamics.pdf", bbox_inches="tight")
+plt.show()
+
+# ==========================================
+# FIGURE 3: Policy Sensitivity to Systemic-Risk Weight q
+# ==========================================
+q_range = np.linspace(0.1, 3.0, 300)
+P_range = (-B_riccati + np.sqrt(B_riccati**2 - 4 * A_riccati * (-q_range))) / (2 * A_riccati)
+intensity_range = (b * P_range) / r
+
+plt.figure(figsize=(8, 5))
+plt.plot(q_range, intensity_range, lw=2.5)
+plt.xlabel("Fragility penalty $q$")
+plt.ylabel("Feedback intensity $bP/r$")
+plt.title("Policy sensitivity to systemic-risk weight")
+plt.tight_layout()
+plt.savefig("figure3_policy_sensitivity_to_q.png", bbox_inches="tight")
+plt.savefig("figure3_policy_sensitivity_to_q.pdf", bbox_inches="tight")
+plt.show()
+
+# ==========================================
+# FIGURE 4: Sample Paths
+# - Uncontrolled
+# - Unconstrained benchmark control
+# - Projected admissible control
+# ==========================================
+np.random.seed(42)
+T = 8.0
+N = 1000
+dt = T / N
+t_sim = np.linspace(0, T, N + 1)
+
+X_uncontrolled = np.zeros(N + 1)
+X_benchmark = np.zeros(N + 1)
+X_projected = np.zeros(N + 1)
+
+X_uncontrolled[0] = X0
+X_benchmark[0] = X0
+X_projected[0] = X0
+
+# Same Brownian path for all three systems
+dW = np.sqrt(dt) * np.random.randn(N)
+
+for i in range(N):
+    # Uncontrolled
+    X_uncontrolled[i + 1] = (
+        X_uncontrolled[i]
+        + a * X_uncontrolled[i] * dt
+        + sigma * dW[i]
+    )
+
+    # Unconstrained interior benchmark
+    X_benchmark[i + 1] = (
+        X_benchmark[i]
+        + drift_controlled_unconstrained * X_benchmark[i] * dt
+        + sigma * dW[i]
+    )
+
+    # Projected admissible policy
+    u_now = np.clip(feedback_intensity * X_projected[i], u_min, u_max)
+    X_projected[i + 1] = (
+        X_projected[i]
+        + (a * X_projected[i] - b * u_now) * dt
+        + sigma * dW[i]
+    )
+
+plt.figure(figsize=(8, 5))
+plt.plot(t_sim, X_uncontrolled, lw=1.5, label="Uncontrolled sample path")
+plt.plot(t_sim, X_benchmark, lw=1.5, label="Interior benchmark control")
+plt.plot(t_sim, X_projected, lw=1.5, label="Projected admissible control")
+plt.xlabel("Time $t$")
+plt.ylabel("Fragility state $X_t$")
+plt.title("Illustrative sample paths")
+plt.legend(loc="upper left")
+plt.tight_layout()
+plt.savefig("figure4_sample_paths_constrained_vs_unconstrained.png", bbox_inches="tight")
+plt.savefig("figure4_sample_paths_constrained_vs_unconstrained.pdf", bbox_inches="tight")
+plt.show()
